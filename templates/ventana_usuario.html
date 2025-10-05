@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <title>Usuario Spotify</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+
+    {% include "banner.html" %}
+
+    <h1>🎵 Bienvenido, Usuario</h1>
+
+    <!-- Botón añadir -->
+    <button id="openModal" class="btn-add">➕ Agregar Música</button>
+
+    <!-- Selector género -->
+    <div class="selector-genero">
+        <label>Selecciona un género:</label>
+        <select id="select-genero">
+            <option value="">-- Selecciona género --</option>
+        </select>
+    </div>
+
+    <!-- Lista canciones -->
+    <div id="canciones-section" style="display:none;">
+        <label>Busca o selecciona una canción:</label><br>
+        <input type="text" id="buscador" placeholder="Filtrar canciones...">
+        <div id="lista-canciones" class="contenedor-cards"></div>
+    </div>
+
+    <!-- Player -->
+    <audio id="audio_player" controls style="display:none;"></audio>
+
+    <!-- Modal agregar -->
+    <div id="modalAgregar" class="modal" style="display:none;">
+        <div class="modal-content">
+            <h2>Agregar Música</h2>
+            <form id="formAgregar" enctype="multipart/form-data">
+                <input type="text" name="titulo" placeholder="Título de la canción" required>
+                <select name="genero" required>
+                    <option value="">-- Selecciona género --</option>
+                </select>
+                <label>Archivo MP3:</label>
+                <input type="file" name="archivo_mp3" accept=".mp3" required>
+                <label>Portada:</label>
+                <input type="file" name="portada" accept=".png,.jpg,.jpeg" required>
+                <small style="color:red; display:block; margin-top:4px;">
+                    ⚠️ La portada debe tener el mismo nombre que la canción.
+                </small>
+                <br>
+                <button type="submit" class="btn-add">Guardar</button>
+                <button type="button" id="closeModal" class="btn-close">Cancelar</button>
+            </form>
+        </div>
+    </div>
+
+    <script>
+    const user_id = {{ user_id | tojson }};  // Asegura que user_id llega bien
+    const DEFAULT_IMG = "{{ url_for('static', filename='img/default.png') }}";
+    let cancionesGenero = [];
+
+    // Función para reproducir canciones
+    function reproducirCancion(c) {
+        fetch('/reproducir', {
+            method: 'POST',
+            headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ id_usuario: user_id, nombre_cancion: c.titulo })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if (data.ok) {
+                const audio = document.getElementById('audio_player');
+                audio.src = data.url;
+                audio.style.display = 'block';
+                audio.play();
+            } else {
+                alert('Error: ' + data.msg);
+            }
+        });
+    }
+
+    // Renderizar lista de canciones
+    function renderLista(containerId, lista) {
+        const cont = document.getElementById(containerId);
+        cont.innerHTML = "";
+        lista.forEach(c => {
+            const div = document.createElement("div");
+            div.classList.add("cancion-card");
+            const portada = c.portada || DEFAULT_IMG;
+            div.innerHTML = `
+                <img src="${portada}" alt="cover" onerror="this.src='${DEFAULT_IMG}'">
+                <h3>${c.titulo}</h3>
+                <p>${c.genero || ""}</p>
+            `;
+            div.onclick = () => reproducirCancion(c);
+            cont.appendChild(div);
+        });
+    }
+
+    // 1️⃣ Cargar géneros
+    fetch('/generos')
+        .then(res => res.json())
+        .then(data => {
+            const selectGenero = document.getElementById('select-genero');
+            const selectModalGenero = document.querySelector('#formAgregar select[name="genero"]');
+            data.forEach(g => {
+                const opt = document.createElement('option');
+                opt.value = g; opt.textContent = g;
+                selectGenero.appendChild(opt);
+
+                const opt2 = document.createElement('option');
+                opt2.value = g; opt2.textContent = g;
+                selectModalGenero.appendChild(opt2);
+            });
+        });
+
+    // 2️⃣ Abrir/Cerrar modal agregar
+    document.getElementById('openModal').onclick = () => {
+        document.getElementById('modalAgregar').style.display = 'flex';
+    };
+    document.getElementById('closeModal').onclick = () => {
+        document.getElementById('modalAgregar').style.display = 'none';
+    };
+
+    // 3️⃣ Guardar música
+    document.getElementById('formAgregar').addEventListener('submit', function(e) {
+        e.preventDefault();
+        const formData = new FormData(this);
+        fetch('/agregar_musica', { method: 'POST', body: formData })
+        .then(res => res.json())
+        .then(data => {
+            alert(data.msg);
+            if (data.ok) {
+                document.getElementById('modalAgregar').style.display = 'none';
+                this.reset();
+            }
+        });
+    });
+
+    // 4️⃣ Filtrar canciones por género
+    document.getElementById('select-genero').addEventListener('change', function() {
+        const genero = this.value;
+        if (genero) {
+            fetch(`/canciones_por_genero?genero=${encodeURIComponent(genero)}`)
+                .then(res => res.json())
+                .then(data => {
+                    cancionesGenero = data;
+                    renderLista("lista-canciones", data);
+                    document.getElementById('canciones-section').style.display = "block";
+                });
+        } else {
+            document.getElementById('canciones-section').style.display = "none";
+        }
+    });
+
+    // 5️⃣ Buscador dinámico
+    document.getElementById('buscador').addEventListener('input', function() {
+        const texto = this.value.toLowerCase();
+        const filtradas = cancionesGenero.filter(c => c.titulo.toLowerCase().includes(texto));
+        renderLista("lista-canciones", filtradas);
+    });
+    </script>
+
+</body>
+</html>
